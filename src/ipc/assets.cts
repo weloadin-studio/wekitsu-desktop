@@ -1,5 +1,6 @@
 import { ipcMain } from "electron";
 import { WEKITSU_API_URL, store } from "../core/state.cjs";
+import { apiFetch, readJson } from "../core/http.cjs";
 import path from "path";
 import fs from "fs";
 
@@ -7,12 +8,12 @@ export function setupAssetsIPC() {
     ipcMain.handle('api-create-asset', async (event, payload: any) => {
         console.log(`[Desktop IPC] api-create-asset called. Payload:`, payload);
         try {
-            const response = await fetch(`${WEKITSU_API_URL}/createAsset`, {
+            const response = await apiFetch(`${WEKITSU_API_URL}/createAsset`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(payload)
             });
-            const data = await response.json();
+            const data = await readJson(response);
             console.log(`[Desktop IPC] api-create-asset responded with status: ${response.status}`);
             return { success: response.ok, data, status: response.status };
         } catch (error: any) {
@@ -24,12 +25,12 @@ export function setupAssetsIPC() {
     ipcMain.handle('api-link-asset-task', async (event, payload: { assetId: string, taskId: string }) => {
         console.log(`[Desktop IPC] api-link-asset-task called for Asset: ${payload.assetId} -> Task: ${payload.taskId}`);
         try {
-            const response = await fetch(`${WEKITSU_API_URL}/asset-task-links`, {
+            const response = await apiFetch(`${WEKITSU_API_URL}/asset-task-links`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(payload)
             });
-            const data = await response.json();
+            const data = await readJson(response);
             console.log(`[Desktop IPC] api-link-asset-task responded with status: ${response.status}`);
             return { success: response.ok, data, status: response.status };
         } catch (error: any) {
@@ -40,9 +41,9 @@ export function setupAssetsIPC() {
 
     ipcMain.handle('api-get-linked-task', async (event, assetId: string) => {
         try {
-            const response = await fetch(`${WEKITSU_API_URL}/asset-task-links/${assetId}`);
+            const response = await apiFetch(`${WEKITSU_API_URL}/asset-task-links/${assetId}`);
             if (response.status === 404) return { success: true, data: null };
-            const data = await response.json();
+            const data = await readJson(response);
             return { success: response.ok, data, status: response.status };
         } catch (error: any) {
             console.error('API getLinkedTask error:', error);
@@ -52,8 +53,8 @@ export function setupAssetsIPC() {
 
     ipcMain.handle('api-get-linked-assets', async (event, taskId: string) => {
         try {
-            const response = await fetch(`${WEKITSU_API_URL}/asset-task-links/task/${taskId}`);
-            const data = await response.json();
+            const response = await apiFetch(`${WEKITSU_API_URL}/asset-task-links/task/${taskId}`);
+            const data = await readJson(response);
             return { success: response.ok, data, status: response.status };
         } catch (error: any) {
             console.error('API getLinkedAssets error:', error);
@@ -63,10 +64,10 @@ export function setupAssetsIPC() {
 
     ipcMain.handle('api-delete-linked-asset', async (event, assetId: string) => {
         try {
-            const response = await fetch(`${WEKITSU_API_URL}/asset-task-links/${assetId}`, {
+            const response = await apiFetch(`${WEKITSU_API_URL}/asset-task-links/${assetId}`, {
                 method: 'DELETE'
             });
-            const data = await response.json();
+            const data = await readJson(response);
             return { success: response.ok, data, status: response.status };
         } catch (error: any) {
             console.error('API deleteLinkedAsset error:', error);
@@ -77,12 +78,12 @@ export function setupAssetsIPC() {
     ipcMain.handle('api-delete-asset-files', async (event, payload: any) => {
         console.log(`[Desktop IPC] api-delete-asset-files called for Asset: ${payload.assetId}`);
         try {
-            const response = await fetch(`${WEKITSU_API_URL}/deleteAsset`, {
+            const response = await apiFetch(`${WEKITSU_API_URL}/deleteAsset`, {
                 method: 'DELETE',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(payload)
             });
-            const data = await response.json();
+            const data = await readJson(response);
             
             // Unlink from local workspace
             const workspaceDir = store.get("workspacePath") as string | undefined;

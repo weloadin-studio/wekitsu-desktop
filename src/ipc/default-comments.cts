@@ -1,14 +1,15 @@
 import { ipcMain } from "electron";
 import { WEKITSU_API_URL } from "../core/state.cjs";
+import { apiFetch, readJson } from "../core/http.cjs";
 
 export function setupDefaultCommentsIPC() {
     ipcMain.handle("api-get-default-comments", async () => {
         try {
-            const res = await fetch(`${WEKITSU_API_URL}/default-comments`);
+            const res = await apiFetch(`${WEKITSU_API_URL}/default-comments`);
             if (!res.ok) {
                 return { success: false, error: `HTTP ${res.status}` };
             }
-            const data = await res.json();
+            const data = await readJson(res);
             return { success: true, data };
         } catch (error: any) {
             console.error("IPC get default comments error:", error);
@@ -18,7 +19,7 @@ export function setupDefaultCommentsIPC() {
 
     ipcMain.handle("api-create-default-comment", async (_, { productionId, assetTypeId, taskTypeId, comment, checklist }) => {
         try {
-            const res = await fetch(`${WEKITSU_API_URL}/default-comments`, {
+            const res = await apiFetch(`${WEKITSU_API_URL}/default-comments`, {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ productionId, assetTypeId, taskTypeId, comment, checklist }),
@@ -26,7 +27,7 @@ export function setupDefaultCommentsIPC() {
             if (!res.ok) {
                 return { success: false, error: `HTTP ${res.status}` };
             }
-            const data = await res.json();
+            const data = await readJson(res);
             return { success: true, data };
         } catch (error: any) {
             console.error("IPC create default comment error:", error);
@@ -36,7 +37,7 @@ export function setupDefaultCommentsIPC() {
 
     ipcMain.handle("api-update-default-comment", async (_, id, comment, checklist) => {
         try {
-            const res = await fetch(`${WEKITSU_API_URL}/default-comments/${id}`, {
+            const res = await apiFetch(`${WEKITSU_API_URL}/default-comments/${id}`, {
                 method: "PUT",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ comment, checklist })
@@ -44,7 +45,7 @@ export function setupDefaultCommentsIPC() {
             if (!res.ok) {
                 return { success: false, error: `HTTP ${res.status}` };
             }
-            const data = await res.json();
+            const data = await readJson(res);
             return { success: true, data };
         } catch (error: any) {
             console.error("IPC update default comment error:", error);
@@ -54,7 +55,7 @@ export function setupDefaultCommentsIPC() {
 
     ipcMain.handle("api-delete-default-comment", async (_, id) => {
         try {
-            const res = await fetch(`${WEKITSU_API_URL}/default-comments/${id}`, {
+            const res = await apiFetch(`${WEKITSU_API_URL}/default-comments/${id}`, {
                 method: "DELETE"
             });
             if (!res.ok) {

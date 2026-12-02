@@ -11,6 +11,7 @@ import { setupTasksIPC } from "./ipc/tasks.cjs";
 import { setupDefaultCommentsIPC } from "./ipc/default-comments.cjs";
 
 import { appState } from "./core/state.cjs";
+import { upgradeWekitsuUrlIfRedirected } from "./core/http.cjs";
 
 if (ffmpegStatic) {
     // In production the binary lives in the unpacked directory alongside the .asar,
@@ -65,7 +66,11 @@ if (!gotTheLock) {
     };
 
     // Create myWindow, load the rest of the app, etc...
-    app.whenReady().then(() => {
+    app.whenReady().then(async () => {
+        // Switch an http:// Wekitsu URL to https:// if the server redirects there,
+        // before any window or upload uses it.
+        await upgradeWekitsuUrlIfRedirected();
+
         setupSystemIPC();
         setupSnapshotsIPC();
         setupAssetsIPC();

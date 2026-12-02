@@ -4,6 +4,7 @@ import path from "path";
 import fs from "fs";
 import ffmpeg from "fluent-ffmpeg";
 import { appState, store, WEKITSU_API_URL, WEKITSU_URL, updateWekitsuUrl } from "../core/state.cjs";
+import { apiFetch, readJson, upgradeWekitsuUrlIfRedirected } from "../core/http.cjs";
 import { createWindow } from "../core/windows.cjs";
 
 export function setupSystemIPC() {
@@ -46,7 +47,7 @@ export function setupSystemIPC() {
         return linkedTasks;
     });
 
-    ipcMain.handle('save-settings', (event, settings: { wekitsuUrl?: string, workspacePath: string, mayaPath?: string, blenderPath?: string, photoshopPath?: string, substancePainterPath?: string, pureRefPath?: string, substanceDesignerPath?: string, zbrushPath?: string }) => {
+    ipcMain.handle('save-settings', async (event, settings: { wekitsuUrl?: string, workspacePath: string, mayaPath?: string, blenderPath?: string, photoshopPath?: string, substancePainterPath?: string, pureRefPath?: string, substanceDesignerPath?: string, zbrushPath?: string }) => {
         let urlChanged = false;
         if (settings.wekitsuUrl !== undefined) {
             if (store.get("wekitsuUrl") !== settings.wekitsuUrl) {
@@ -54,6 +55,7 @@ export function setupSystemIPC() {
             }
             store.set("wekitsuUrl", settings.wekitsuUrl);
             updateWekitsuUrl(settings.wekitsuUrl);
+            await upgradeWekitsuUrlIfRedirected();
         }
         
         store.set("workspacePath", settings.workspacePath);
@@ -271,11 +273,11 @@ export function setupSystemIPC() {
                 progressWindow.webContents.send('sync-progress', 'Fetching snapshot info...');
             }
 
-            const snapshotRes = await fetch(`${WEKITSU_API_URL}/snapshots/${payload.taskId}`);
+            const snapshotRes = await apiFetch(`${WEKITSU_API_URL}/snapshots/${payload.taskId}`);
             if (!snapshotRes.ok) {
                 throw new Error(`Failed to fetch snapshots: ${snapshotRes.statusText}`);
             }
-            const snapshots = await snapshotRes.json();
+            const snapshots = await readJson(snapshotRes);
 
             if (!snapshots || snapshots.length === 0) {
                 await fs.promises.mkdir(destPath, { recursive: true });
