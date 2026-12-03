@@ -48,6 +48,10 @@ jobs:
         env:
           ELECTRON_BUILDER_CACHE: ${{ runner.tool_cache }}\electron-builder
 
+      # Refuses to rebuild a version that was already released from another commit
+      - name: Tag this release
+        run: node scripts/tag-release.cjs
+
       # Create an empty .env file so dotenv-cli doesn't fail when running "npm run publish"
       - name: Create .env
         run: type NUL > .env
