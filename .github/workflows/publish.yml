@@ -40,6 +40,21 @@ jobs:
       - name: Install dependencies
         run: npm install
 
+      # The runner service account can't create symbolic links, and electron-builder's
+      # winCodeSign archive holds two (macOS-only libraries we never use). Unpack it once
+      # ourselves without the darwin folder, so electron-builder finds it ready in its cache.
+      - name: Prepare electron-builder signing tools
+        shell: powershell
+        run: |
+          $dir = Join-Path $env:LOCALAPPDATA 'electron-builder\Cache\winCodeSign\winCodeSign-2.6.0'
+          if (Test-Path (Join-Path $dir 'windows-10')) { Write-Host "Already prepared: $dir"; exit 0 }
+          $zip = Join-Path $env:RUNNER_TEMP 'winCodeSign-2.6.0.7z'
+          Invoke-WebRequest -UseBasicParsing -Uri 'https://github.com/electron-userland/electron-builder-binaries/releases/download/winCodeSign-2.6.0/winCodeSign-2.6.0.7z' -OutFile $zip
+          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          & .\node_modules\7zip-bin\win\x64\7za.exe x -bd -y '-xr!darwin' $zip "-o$dir"
+          if ($LASTEXITCODE -ne 0) { Remove-Item -Recurse -Force $dir; exit 1 }
+          Write-Host "Prepared $dir"
+
       # Create an empty .env file so dotenv-cli doesn't fail when running "npm run publish"
       - name: Create .env
         run: type NUL > .env
