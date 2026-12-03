@@ -33,7 +33,8 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "Wekitsu Desktop"
+      "shortcutName": "Wekitsu Desktop",
+      "artifactName": "Wekitsu-Desktop-Setup-${version}.${ext}"
     },
     "publish": [
       {
