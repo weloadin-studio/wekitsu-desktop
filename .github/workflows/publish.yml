@@ -40,37 +40,13 @@ jobs:
       - name: Install dependencies
         run: npm install
 
-      # The runner service account can't create symbolic links, and electron-builder's
-      # winCodeSign archive holds two (macOS-only libraries we never use). Unpack it once
-      # ourselves without the darwin folder, so electron-builder finds it ready in its cache.
-      # The service account may have no LOCALAPPDATA, so give electron-builder a cache folder
-      # we control (runner.tool_cache persists between jobs).
+      # The runner service account can't create symbolic links, which breaks electron-builder's
+      # own unpack of winCodeSign. Unpack it ourselves into a cache folder we control
+      # (runner.tool_cache persists between jobs). See scripts/prepare-wincodesign.cjs.
       - name: Prepare electron-builder signing tools
-        shell: powershell
+        run: node scripts/prepare-wincodesign.cjs
         env:
           ELECTRON_BUILDER_CACHE: ${{ runner.tool_cache }}\electron-builder
-        run: |
-          trap { Write-Host "::error::Prepare step failed: $_"; exit 1 }
-          $dir = Join-Path $env:ELECTRON_BUILDER_CACHE 'winCodeSign\winCodeSign-2.6.0'
-          if (Test-Path (Join-Path $dir 'windows-10')) { Write-Host "Already prepared: $dir"; exit 0 }
-          $zip = Join-Path $env:RUNNER_TEMP 'winCodeSign-2.6.0.7z'
-          try {
-            [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-            Invoke-WebRequest -UseBasicParsing -Uri 'https://github.com/electron-userland/electron-builder-binaries/releases/download/winCodeSign-2.6.0/winCodeSign-2.6.0.7z' -OutFile $zip
-          } catch { Write-Host "::error::winCodeSign download failed: $_"; exit 1 }
-          # 7za writes the symlink errors to stderr; don't let PowerShell treat that as fatal
-          $ErrorActionPreference = 'Continue'
-          New-Item -ItemType Directory -Force -Path $dir | Out-Null
-          # Exit code 2 here only means the two macOS symlinks could not be created; check the
-          # Windows tools are there instead of trusting the exit code.
-          $out = & .\node_modules\7zip-bin\win\x64\7za.exe x -bd -y $zip "-o$dir" 2>&1 | Out-String
-          Write-Host $out
-          if (-not (Test-Path (Join-Path $dir 'windows-10')) -or -not (Test-Path (Join-Path $dir 'rcedit-x64.exe'))) {
-            Write-Host ("::error::winCodeSign unpack failed (7za exit $LASTEXITCODE): " + ($out -replace "`r?`n", ' | '))
-            Remove-Item -Recurse -Force $dir -ErrorAction SilentlyContinue
-            exit 1
-          }
-          Write-Host "Prepared $dir"
 
       # Create an empty .env file so dotenv-cli doesn't fail when running "npm run publish"
       - name: Create .env
