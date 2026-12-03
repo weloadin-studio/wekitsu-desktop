@@ -41,8 +41,18 @@ export function setupSnapshotsIPC() {
                 const linkedTasks = store.get("linkedTasks", {}) as Record<string, string>;
                 const relativePath = linkedTasks[payload.taskId];
 
+                // Without a local folder the server would snapshot its own placeholder copy
+                // (just sample.txt), which looks like a real snapshot but restores nothing.
+                if (!workspacePath || !relativePath) {
+                    return { success: false, error: 'This task is not linked to a folder on this computer. Link it to your workspace first, then take the snapshot.' };
+                }
+                const localDir = path.join(workspacePath, relativePath, payload.type);
+                if (!fs.existsSync(localDir)) {
+                    return { success: false, error: `Nothing to snapshot: the folder ${localDir} does not exist on this computer.` };
+                }
+
                 if (workspacePath && relativePath) {
-                    const targetDir = path.join(workspacePath, relativePath, payload.type);
+                    const targetDir = localDir;
                     if (fs.existsSync(targetDir)) {
                         console.log(`[Desktop IPC]   -> Bundling workspace folder: ${targetDir}`);
                         tempZipPath = path.join(app.getPath('temp'), `snapshot-${Date.now()}.zip`);
