@@ -43,10 +43,15 @@ jobs:
       # The runner service account can't create symbolic links, and electron-builder's
       # winCodeSign archive holds two (macOS-only libraries we never use). Unpack it once
       # ourselves without the darwin folder, so electron-builder finds it ready in its cache.
+      # The service account may have no LOCALAPPDATA, so give electron-builder a cache folder
+      # we control (runner.tool_cache persists between jobs).
       - name: Prepare electron-builder signing tools
         shell: powershell
+        env:
+          ELECTRON_BUILDER_CACHE: ${{ runner.tool_cache }}\electron-builder
         run: |
-          $dir = Join-Path $env:LOCALAPPDATA 'electron-builder\Cache\winCodeSign\winCodeSign-2.6.0'
+          trap { Write-Host "::error::Prepare step failed: $_"; exit 1 }
+          $dir = Join-Path $env:ELECTRON_BUILDER_CACHE 'winCodeSign\winCodeSign-2.6.0'
           if (Test-Path (Join-Path $dir 'windows-10')) { Write-Host "Already prepared: $dir"; exit 0 }
           $zip = Join-Path $env:RUNNER_TEMP 'winCodeSign-2.6.0.7z'
           try {
@@ -74,6 +79,7 @@ jobs:
       - name: Build and Publish
         run: npm run publish
         env:
+          ELECTRON_BUILDER_CACHE: ${{ runner.tool_cache }}\electron-builder
           # GITHUB_TOKEN is automatically provided by GitHub Actions
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
