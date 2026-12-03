@@ -1,5 +1,29 @@
 import { store, WEKITSU_URL, updateWekitsuUrl } from "./state.cjs";
 
+/**
+ * The signed-in artist's Kitsu token, read from the window's login cookie, so the
+ * Wekitsu API can check who is calling (and record the real author of a snapshot).
+ * Returns {} when not signed in or outside Electron.
+ */
+export async function authHeaders(): Promise<Record<string, string>> {
+    try {
+        const { session } = require("electron");
+        const cookies = await session.defaultSession.cookies.get({ url: WEKITSU_URL, name: "access_token_cookie" });
+        const token = cookies[0]?.value;
+        return token ? { Authorization: `Bearer ${token}` } : {};
+    } catch {
+        return {};
+    }
+}
+
+const withAuth = async (init: RequestInit = {}): Promise<RequestInit> => {
+    const headers = new Headers(init.headers || {});
+    if (!headers.has("authorization")) {
+        for (const [k, v] of Object.entries(await authHeaders())) headers.set(k, v);
+    }
+    return { ...init, headers };
+};
+
 const REDIRECT_CODES = new Set([301, 302, 303, 307, 308]);
 
 /**
@@ -11,6 +35,7 @@ const REDIRECT_CODES = new Set([301, 302, 303, 307, 308]);
  * we therefore refuse to follow redirects and fail with a clear message.
  */
 export async function apiFetch(url: string, init: RequestInit = {}): Promise<Response> {
+    init = await withAuth(init);
     const method = (init.method || "GET").toUpperCase();
     if (method === "GET" || method === "HEAD") {
         return fetch(url, init);
@@ -128,10 +153,12 @@ export async function postMultipartStreaming(url: string, fields: Record<string,
         }
     }
 
+    const auth = await authHeaders();
     return new Promise<Response>((resolve, reject) => {
         const req = transport.request(target, {
             method: "POST",
             headers: {
+                ...auth,
                 "Content-Type": `multipart/form-data; boundary=${boundary}`,
                 "Content-Length": String(length),
             },
@@ -173,7 +200,7 @@ export async function downloadToFile(url: string, destPath: string): Promise<voi
     const fs = await import("fs");
     const { Readable } = await import("stream");
     const { pipeline } = await import("stream/promises");
-    const res = await fetch(url);
+    const res = await fetch(url, await withAuth());
     if (!res.ok || !res.body) {
         throw new Error(`Download failed: ${res.status} ${res.statusText} (${url})`);
     }
