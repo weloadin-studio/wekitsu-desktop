@@ -3,7 +3,7 @@ import path from "path";
 import fs from "fs";
 import archiver from "archiver";
 import { appState, store, WEKITSU_API_URL } from "../core/state.cjs";
-import { apiFetch, readJson, postMultipartStreaming, MultipartFile } from "../core/http.cjs";
+import { apiFetch, readJson, postMultipartStreaming, MultipartFile, downloadToFile, replaceFolderFromZip } from "../core/http.cjs";
 
 export function setupSnapshotsIPC() {
     ipcMain.handle('api-snapshot', async (event, payload: {
@@ -185,37 +185,20 @@ export function setupSnapshotsIPC() {
             console.log(`[Desktop IPC] api-rollback-snapshot responded with status: ${response.status}`);
 
             if (response.ok && workspacePath && relativePath) {
-                const extract = require('extract-zip');
                 const targetWorkspaceDir = path.join(workspacePath, relativePath, snapType);
-
+                const tempZipPath = path.join(app.getPath('temp'), `contents-${snapType}-${taskId}-${Date.now()}.zip`);
                 try {
-                    if (fs.existsSync(targetWorkspaceDir)) {
-                        console.log(`[Desktop IPC] Deleting local target workspace dir: ${targetWorkspaceDir}`);
-                        await fs.promises.rm(targetWorkspaceDir, { recursive: true, force: true });
-                    }
-                    await fs.promises.mkdir(targetWorkspaceDir, { recursive: true });
-                } catch (e) {
-                    console.error("[Desktop IPC] Failed to clear local workspace directory", e);
-                }
-
-                try {
-                    console.log(`[Desktop IPC] Fetching contents zip for extraction...`);
-                    const zipUrl = `${WEKITSU_API_URL}/assets/${taskId}/${commitId}/contents.zip`;
-                    const zipRes = await fetch(zipUrl);
-
-                    if (zipRes.ok) {
-                        const arrayBuffer = await zipRes.arrayBuffer();
-                        const buffer = Buffer.from(arrayBuffer);
-                        const tempZipPath = path.join(app.getPath('temp'), `contents-${snapType}-${taskId}-${Date.now()}.zip`);
-                        await fs.promises.writeFile(tempZipPath, buffer);
-
-                        console.log(`[Desktop IPC] Zip fetched, extracting to: ${targetWorkspaceDir}`);
-                        await extract(tempZipPath, { dir: targetWorkspaceDir });
-                        await fs.promises.unlink(tempZipPath);
-                        console.log(`[Desktop IPC] Rollback zip extraction complete.`);
-                    }
-                } catch (e) {
-                    console.error("[Desktop IPC] Failed to extract contents locally", e);
+                    // Download and extract BEFORE touching the artist's folder; only swap on success.
+                    console.log(`[Desktop IPC] Downloading snapshot ${commitId} for local rollback...`);
+                    await downloadToFile(`${WEKITSU_API_URL}/assets/${taskId}/${commitId}/contents.zip`, tempZipPath);
+                    console.log(`[Desktop IPC] Replacing ${targetWorkspaceDir} with snapshot contents`);
+                    await replaceFolderFromZip(tempZipPath, targetWorkspaceDir);
+                    console.log(`[Desktop IPC] Rollback complete.`);
+                } catch (e: any) {
+                    console.error("[Desktop IPC] Local rollback failed, workspace left unchanged", e);
+                    return { success: false, data, status: response.status, error: `Server rolled back, but your local folder was not changed: ${e?.message || e}` };
+                } finally {
+                    await fs.promises.unlink(tempZipPath).catch(() => { });
                 }
             }
 

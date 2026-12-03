@@ -164,3 +164,67 @@ export async function postMultipartStreaming(url: string, fields: Record<string,
         body.pipe(req);
     });
 }
+
+/**
+ * Download a URL straight to a file without holding it in memory.
+ * Throws on a non-2xx response; a partial file is removed.
+ */
+export async function downloadToFile(url: string, destPath: string): Promise<void> {
+    const fs = await import("fs");
+    const { Readable } = await import("stream");
+    const { pipeline } = await import("stream/promises");
+    const res = await fetch(url);
+    if (!res.ok || !res.body) {
+        throw new Error(`Download failed: ${res.status} ${res.statusText} (${url})`);
+    }
+    try {
+        await pipeline(Readable.fromWeb(res.body as any), fs.createWriteStream(destPath));
+    } catch (e) {
+        await fs.promises.unlink(destPath).catch(() => { });
+        throw e;
+    }
+}
+
+/**
+ * Replace a folder with the contents of a zip, safely:
+ * extract into a staging folder next to it first, then swap with renames.
+ * If anything fails (bad zip, files locked by Maya/Photoshop on Windows, ...)
+ * the original folder is left exactly as it was.
+ */
+export async function replaceFolderFromZip(zipPath: string, targetDir: string): Promise<void> {
+    const fs = await import("fs");
+    const path = await import("path");
+    const extract = require("extract-zip");
+    const stamp = Date.now();
+    const stagingDir = `${targetDir}.incoming-${stamp}`;
+    const previousDir = `${targetDir}.previous-${stamp}`;
+
+    await fs.promises.mkdir(path.dirname(targetDir), { recursive: true });
+    try {
+        await fs.promises.mkdir(stagingDir, { recursive: true });
+        await extract(zipPath, { dir: path.resolve(stagingDir) });
+    } catch (e: any) {
+        await fs.promises.rm(stagingDir, { recursive: true, force: true }).catch(() => { });
+        throw new Error(`Could not extract snapshot: ${e?.message || e}`);
+    }
+
+    const hadPrevious = fs.existsSync(targetDir);
+    try {
+        if (hadPrevious) await fs.promises.rename(targetDir, previousDir);
+    } catch (e: any) {
+        await fs.promises.rm(stagingDir, { recursive: true, force: true }).catch(() => { });
+        const hint = ["EPERM", "EBUSY", "EACCES"].includes(e?.code) ? " Close any programs using files in that folder and try again." : "";
+        throw new Error(`Could not replace ${targetDir}: ${e?.message || e}.${hint}`);
+    }
+    try {
+        await fs.promises.rename(stagingDir, targetDir);
+    } catch (e: any) {
+        if (hadPrevious) await fs.promises.rename(previousDir, targetDir).catch(() => { });
+        await fs.promises.rm(stagingDir, { recursive: true, force: true }).catch(() => { });
+        throw new Error(`Could not move snapshot into ${targetDir}: ${e?.message || e}`);
+    }
+    if (hadPrevious) {
+        await fs.promises.rm(previousDir, { recursive: true, force: true }).catch((e) =>
+            console.error(`[Desktop] Rolled back, but could not remove old copy ${previousDir}`, e));
+    }
+}

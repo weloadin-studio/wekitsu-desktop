@@ -4,7 +4,7 @@ import path from "path";
 import fs from "fs";
 import ffmpeg from "fluent-ffmpeg";
 import { appState, store, WEKITSU_API_URL, WEKITSU_URL, updateWekitsuUrl } from "../core/state.cjs";
-import { apiFetch, readJson, upgradeWekitsuUrlIfRedirected } from "../core/http.cjs";
+import { apiFetch, readJson, upgradeWekitsuUrlIfRedirected, downloadToFile } from "../core/http.cjs";
 import { createWindow } from "../core/windows.cjs";
 
 export function setupSystemIPC() {
@@ -297,22 +297,16 @@ export function setupSystemIPC() {
                 }
 
                 const zipUrl = `${WEKITSU_API_URL}/assets/${payload.taskId}/${commitId}/contents.zip`;
-                const zipRes = await fetch(zipUrl);
-
-                if (!zipRes.ok) {
-                    if (zipRes.status === 404) {
-                        continue;
-                    }
-                    throw new Error(`Failed to download contents.zip for ${snap.type}: ${zipRes.statusText}`);
-                }
-
-                const arrayBuffer = await zipRes.arrayBuffer();
-                const buffer = Buffer.from(arrayBuffer);
-
                 const snapDestPath = path.join(destPath, snap.type);
                 await fs.promises.mkdir(snapDestPath, { recursive: true });
                 const tempZipPath = path.join(app.getPath('temp'), `contents-${snap.type}-${payload.taskId}-${Date.now()}.zip`);
-                await fs.promises.writeFile(tempZipPath, buffer);
+                try {
+                    // Streamed to disk: large snapshots no longer load into memory
+                    await downloadToFile(zipUrl, tempZipPath);
+                } catch (e: any) {
+                    if (/Download failed: 404/.test(e?.message || '')) continue;
+                    throw new Error(`Failed to download contents.zip for ${snap.type}: ${e?.message || e}`);
+                }
 
                 if (progressWindow && !progressWindow.isDestroyed()) {
                     progressWindow.webContents.send('sync-progress', `Extracting ${snap.type}...`);

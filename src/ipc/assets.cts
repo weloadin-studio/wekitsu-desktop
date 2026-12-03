@@ -89,7 +89,12 @@ export function setupAssetsIPC() {
             const workspaceDir = store.get("workspacePath") as string | undefined;
             if (workspaceDir && payload.projectName && payload.assetType && payload.assetName) {
                 const targetPath = path.join(workspaceDir, payload.projectName, payload.assetType, payload.assetName);
-                if (fs.existsSync(targetPath)) {
+                // Never delete anything that isn't strictly an asset folder inside the workspace
+                const rel = path.relative(path.resolve(workspaceDir), path.resolve(targetPath));
+                const safe = rel && !rel.startsWith('..') && !path.isAbsolute(rel) && rel.split(path.sep).length === 3;
+                if (!safe) {
+                    console.error(`[Desktop IPC] Refusing to delete unexpected path: ${targetPath}`);
+                } else if (fs.existsSync(targetPath)) {
                     await fs.promises.rm(targetPath, { recursive: true, force: true });
                     console.log(`[Desktop IPC] Deleted local workspace folder: ${targetPath}`);
                 }
