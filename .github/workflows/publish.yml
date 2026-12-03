@@ -1,14 +1,25 @@
 name: Publish Desktop App
 
+# 1. The Windows runner builds the installer and makes a GitHub release
+#    (only needed so 0.6.7 and older, which check GitHub, can still update).
+# 2. The Proxmox Linux runner copies the installer and latest.yml to the
+#    Wekitsu server, which is where 0.6.9 and newer look for updates:
+#    https://wekitsu.weloadin.lol/desktop-updates/
+#    (CT 104 /root/wekitsu-stack/desktop-updates, write-only rsync key on CT 111)
 on:
   push:
     branches:
       - deploy
+  workflow_dispatch:
+
+concurrency:
+  group: desktop-publish
+  cancel-in-progress: false
 
 jobs:
   publish:
     runs-on: [self-hosted, windows]
-    
+
     permissions:
       contents: write # Needed to create GitHub Releases
 
@@ -30,7 +41,6 @@ jobs:
         run: npm install
 
       # Create an empty .env file so dotenv-cli doesn't fail when running "npm run publish"
-      # You can add production environment variables here if your build needs them.
       - name: Create .env
         run: type NUL > .env
 
@@ -39,3 +49,34 @@ jobs:
         env:
           # GITHUB_TOKEN is automatically provided by GitHub Actions
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Keep the update files for the local feed
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-update
+          path: |
+            dist/latest.yml
+            dist/*.exe
+            dist/*.exe.blockmap
+          if-no-files-found: error
+          retention-days: 7
+
+  local-feed:
+    needs: publish
+    runs-on: [self-hosted, linux]
+    steps:
+      - name: Fetch the update files
+        uses: actions/download-artifact@v4
+        with:
+          name: desktop-update
+          path: update
+
+      - name: Copy to the Wekitsu server
+        run: |
+          set -euo pipefail
+          ls -la update
+          RSH="ssh -i $HOME/.ssh/desktop_updates -o BatchMode=yes"
+          # Installer first, latest.yml last, so clients never see a version whose installer is missing
+          rsync -e "$RSH" update/*.exe update/*.blockmap root@192.168.20.17:/
+          rsync -e "$RSH" update/latest.yml root@192.168.20.17:/
+          curl -fsS https://wekitsu.weloadin.lol/desktop-updates/latest.yml

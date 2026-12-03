@@ -1,7 +1,7 @@
 {
   "name": "wekitsu-desktop",
   "productName": "Wekitsu Desktop",
-  "version": "0.6.8",
+  "version": "0.6.9",
   "description": "wekitsu desktop is an electron wrapper for the web application wekitsu",
   "repository": "weloadin-studio/wekitsu-desktop",
   "node": "22.13.4",
@@ -35,11 +35,18 @@
       "createStartMenuShortcut": true,
       "shortcutName": "Wekitsu Desktop"
     },
-    "publish": {
-      "provider": "github",
-      "owner": "weloadin-studio",
-      "repo": "wekitsu-desktop"
-    }
+    "publish": [
+      {
+        "provider": "generic",
+        "url": "https://wekitsu.weloadin.lol/desktop-updates/"
+      },
+      {
+        "provider": "github",
+        "owner": "weloadin-studio",
+        "repo": "wekitsu-desktop",
+        "releaseType": "release"
+      }
+    ]
   },
   "author": "Joshua Jebadurai",
   "license": "ISC",
