@@ -49,10 +49,22 @@ jobs:
           $dir = Join-Path $env:LOCALAPPDATA 'electron-builder\Cache\winCodeSign\winCodeSign-2.6.0'
           if (Test-Path (Join-Path $dir 'windows-10')) { Write-Host "Already prepared: $dir"; exit 0 }
           $zip = Join-Path $env:RUNNER_TEMP 'winCodeSign-2.6.0.7z'
-          Invoke-WebRequest -UseBasicParsing -Uri 'https://github.com/electron-userland/electron-builder-binaries/releases/download/winCodeSign-2.6.0/winCodeSign-2.6.0.7z' -OutFile $zip
+          try {
+            [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+            Invoke-WebRequest -UseBasicParsing -Uri 'https://github.com/electron-userland/electron-builder-binaries/releases/download/winCodeSign-2.6.0/winCodeSign-2.6.0.7z' -OutFile $zip
+          } catch { Write-Host "::error::winCodeSign download failed: $_"; exit 1 }
+          # 7za writes the symlink errors to stderr; don't let PowerShell treat that as fatal
+          $ErrorActionPreference = 'Continue'
           New-Item -ItemType Directory -Force -Path $dir | Out-Null
-          & .\node_modules\7zip-bin\win\x64\7za.exe x -bd -y '-xr!darwin' $zip "-o$dir"
-          if ($LASTEXITCODE -ne 0) { Remove-Item -Recurse -Force $dir; exit 1 }
+          # Exit code 2 here only means the two macOS symlinks could not be created; check the
+          # Windows tools are there instead of trusting the exit code.
+          $out = & .\node_modules\7zip-bin\win\x64\7za.exe x -bd -y $zip "-o$dir" 2>&1 | Out-String
+          Write-Host $out
+          if (-not (Test-Path (Join-Path $dir 'windows-10')) -or -not (Test-Path (Join-Path $dir 'rcedit-x64.exe'))) {
+            Write-Host ("::error::winCodeSign unpack failed (7za exit $LASTEXITCODE): " + ($out -replace "`r?`n", ' | '))
+            Remove-Item -Recurse -Force $dir -ErrorAction SilentlyContinue
+            exit 1
+          }
           Write-Host "Prepared $dir"
 
       # Create an empty .env file so dotenv-cli doesn't fail when running "npm run publish"
