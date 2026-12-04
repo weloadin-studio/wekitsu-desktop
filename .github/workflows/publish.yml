@@ -48,6 +48,10 @@ jobs:
         env:
           ELECTRON_BUILDER_CACHE: ${{ runner.tool_cache }}\electron-builder
 
+      # Refuses to rebuild a version that was already released from another commit
+      - name: Tag this release
+        run: node scripts/tag-release.cjs
+
       # Create an empty .env file so dotenv-cli doesn't fail when running "npm run publish"
       - name: Create .env
         run: type NUL > .env
@@ -88,4 +92,6 @@ jobs:
           # Installer first, latest.yml last, so clients never see a version whose installer is missing
           rsync -e "$RSH" update/*.exe update/*.blockmap root@192.168.20.17:/
           rsync -e "$RSH" update/latest.yml root@192.168.20.17:/
+          # Stable link for first-time installs: .../desktop-updates/Wekitsu-Desktop-Setup.exe
+          rsync -e "$RSH" update/*.exe root@192.168.20.17:/Wekitsu-Desktop-Setup.exe
           curl -fsS https://wekitsu.weloadin.lol/desktop-updates/latest.yml

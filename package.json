@@ -1,7 +1,7 @@
 {
   "name": "wekitsu-desktop",
   "productName": "Wekitsu Desktop",
-  "version": "0.6.9",
+  "version": "0.7.0",
   "description": "wekitsu desktop is an electron wrapper for the web application wekitsu",
   "repository": "weloadin-studio/wekitsu-desktop",
   "node": "22.13.4",
@@ -29,11 +29,14 @@
       "icon": "icon.ico"
     },
     "nsis": {
-      "oneClick": false,
-      "allowToChangeInstallationDirectory": true,
+      "oneClick": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "Wekitsu Desktop"
+      "shortcutName": "Wekitsu Desktop",
+      "artifactName": "Wekitsu-Desktop-Setup-${version}.${ext}",
+      "perMachine": false,
+      "runAfterFinish": true,
+      "deleteAppDataOnUninstall": false
     },
     "publish": [
       {

@@ -1,5 +1,5 @@
 import { app, dialog, Menu } from "electron";
-import { autoUpdater } from "electron-updater";
+import { checkForUpdatesManually } from "./updater.cjs";
 import { appState } from "./state.cjs";
 import { createSettingsWindow, getAppIcon } from "./windows.cjs";
 
@@ -35,9 +35,7 @@ export function createMenu() {
             submenu: [
                 {
                     label: 'Check for Updates',
-                    click: () => {
-                        autoUpdater.checkForUpdatesAndNotify();
-                    }
+                    click: () => checkForUpdatesManually()
                 },
                 { type: 'separator' },
                 {
