@@ -1,134 +1,110 @@
-import { BrowserWindow, dialog } from "electron";
+import { dialog, Notification } from "electron";
 import { autoUpdater } from "electron-updater";
-import path from "path";
 import { appState } from "./state.cjs";
 
-export function createUpdateProgressWindow() {
-    if (appState.updateProgressWindow) return;
+// Updates download quietly in the background (only the changed blocks, thanks to the
+// .blockmap) and install silently when the app is closed. Nobody is asked to run an
+// installer: at most they see a small "restart to update" notice they can ignore.
+let manualCheck = false;
+let downloadedVersion: string | null = null;
 
-    appState.updateProgressWindow = new BrowserWindow({
-        width: 400,
-        height: 120,
-        frame: false,
-        parent: appState.mainWindow || appState.settingsWindow || undefined,
-        modal: !!(appState.mainWindow || appState.settingsWindow),
-        webPreferences: {
-            preload: path.join(__dirname, "../preload.cjs"),
-            nodeIntegration: false,
-            contextIsolation: true
-        },
-        resizable: false,
-        alwaysOnTop: true,
-        show: false
+const notifyReady = (version: string) => {
+    if (!Notification.isSupported()) return;
+    const n = new Notification({
+        title: 'Wekitsu Desktop update ready',
+        body: `Version ${version} installs automatically when you close Wekitsu. Click to restart now.`,
+        silent: true,
     });
+    n.on('click', () => installNow());
+    n.show();
+};
 
-    appState.updateProgressWindow.loadFile(path.join(__dirname, "../sync-progress.html"));
+export function installNow() {
+    if (!downloadedVersion) return;
+    // isSilent = true (no installer window), isForceRunAfter = true (reopen afterwards)
+    autoUpdater.quitAndInstall(true, true);
+}
 
-    appState.updateProgressWindow.once('ready-to-show', () => {
-        appState.updateProgressWindow?.show();
-        appState.updateProgressWindow?.webContents.send('sync-progress', 'Connecting to updater server...');
-    });
+export function checkForUpdatesManually() {
+    if (downloadedVersion) {
+        const targetWindow = appState.mainWindow || appState.settingsWindow;
+        const opts = {
+            type: 'info' as const,
+            title: 'Update Ready',
+            message: `Version ${downloadedVersion} is ready.`,
+            detail: 'It installs automatically when you close Wekitsu, or you can restart now.',
+            buttons: ['Restart Now', 'Later'],
+            defaultId: 0,
+        };
+        (targetWindow ? dialog.showMessageBox(targetWindow, opts) : dialog.showMessageBox(opts))
+            .then(({ response }) => { if (response === 0) installNow(); });
+        return;
+    }
+    manualCheck = true;
+    autoUpdater.checkForUpdates().catch((err) => console.error('[Updater] Manual check failed:', err));
 }
 
 export function setupAutoUpdaterHandlers() {
+    autoUpdater.autoDownload = true;
+    autoUpdater.autoInstallOnAppQuit = true;
+
     autoUpdater.on('checking-for-update', () => {
         console.log('[Updater] Checking for updates...');
         appState.isCheckingForUpdate = true;
     });
 
-    autoUpdater.on('update-available', async (info) => {
-        console.log('[Updater] Update available:', info.version);
+    autoUpdater.on('update-available', (info) => {
+        console.log('[Updater] Update available, downloading in the background:', info.version);
         appState.isCheckingForUpdate = false;
-        const targetWindow = appState.mainWindow || appState.settingsWindow;
-        if (!targetWindow) return;
-
-        const { response } = await dialog.showMessageBox(targetWindow, {
-            type: 'info',
-            title: 'Update Available',
-            message: `Version ${info.version} is available.`,
-            detail: 'Would you like to download it now?',
-            buttons: ['Download', 'Later'],
-            defaultId: 0
-        });
-
-        if (response === 0) {
-            createUpdateProgressWindow();
-            autoUpdater.downloadUpdate();
+        if (manualCheck) {
+            manualCheck = false;
+            const targetWindow = appState.mainWindow || appState.settingsWindow;
+            const opts = {
+                type: 'info' as const,
+                title: 'Update Available',
+                message: `Version ${info.version} is downloading in the background.`,
+                detail: 'You can keep working. It installs when you close Wekitsu.',
+            };
+            if (targetWindow) dialog.showMessageBox(targetWindow, opts); else dialog.showMessageBox(opts);
         }
     });
 
     autoUpdater.on('update-not-available', (info) => {
         console.log('[Updater] Update not available. Current version:', info.version);
-        if (appState.isCheckingForUpdate) {
-            appState.isCheckingForUpdate = false;
+        appState.isCheckingForUpdate = false;
+        if (manualCheck) {
+            manualCheck = false;
             const targetWindow = appState.mainWindow || appState.settingsWindow;
-            if (targetWindow) {
-                dialog.showMessageBox(targetWindow, {
-                    type: 'info',
-                    title: 'No Updates',
-                    message: 'You are currently running the latest version.'
-                });
-            }
+            const opts = { type: 'info' as const, title: 'No Updates', message: 'You are running the latest version.' };
+            if (targetWindow) dialog.showMessageBox(targetWindow, opts); else dialog.showMessageBox(opts);
         }
     });
 
     autoUpdater.on('error', (err) => {
         console.error('[Updater] Update error:', err);
         appState.isCheckingForUpdate = false;
-        if (appState.updateProgressWindow && !appState.updateProgressWindow.isDestroyed()) {
-            appState.updateProgressWindow.close();
-            appState.updateProgressWindow = null;
-        }
-
-        // Only show error dialog if this was a manual check (indicated by isCheckingForUpdate being true initially)
-        // or if we want to always notify. Let's keep it for now but suppress if it's too noisy in background.
-        const targetWindow = appState.mainWindow || appState.settingsWindow;
-        if (targetWindow) {
-            dialog.showMessageBox(targetWindow, {
-                type: 'error',
+        // Background checks fail quietly (offline, VPN, server restart); only a manual check reports it
+        if (manualCheck) {
+            manualCheck = false;
+            const targetWindow = appState.mainWindow || appState.settingsWindow;
+            const opts = {
+                type: 'error' as const,
                 title: 'Update Error',
-                message: 'An error occurred while checking for updates.',
-                detail: err == null ? "unknown error" : (err.stack || err).toString()
-            });
+                message: 'Could not check for updates.',
+                detail: err == null ? 'unknown error' : (err.message || String(err)),
+            };
+            if (targetWindow) dialog.showMessageBox(targetWindow, opts); else dialog.showMessageBox(opts);
         }
     });
 
     autoUpdater.on('download-progress', (progressObj) => {
-        const percent = Math.floor(progressObj.percent);
-        const downloadedBytes = (progressObj.transferred / 1024 / 1024).toFixed(2);
-        const totalBytes = (progressObj.total / 1024 / 1024).toFixed(2);
-        console.log(`[Updater] Download progress: ${percent}%`);
-
-        if (appState.updateProgressWindow && !appState.updateProgressWindow.isDestroyed()) {
-            appState.updateProgressWindow.webContents.send('sync-progress', `Downloading... ${percent}% (${downloadedBytes} MB / ${totalBytes} MB)`);
-        }
+        console.log(`[Updater] Download progress: ${Math.floor(progressObj.percent)}%`);
     });
 
-    autoUpdater.on('update-downloaded', async (info) => {
-        console.log('[Updater] Update downloaded:', info.version);
-        if (appState.updateProgressWindow && !appState.updateProgressWindow.isDestroyed()) {
-            appState.updateProgressWindow.close();
-            appState.updateProgressWindow = null;
-        }
-
-        const targetWindow = appState.mainWindow || appState.settingsWindow;
-        if (!targetWindow) {
-            autoUpdater.quitAndInstall();
-            return;
-        }
-
-        const { response } = await dialog.showMessageBox(targetWindow, {
-            type: 'info',
-            title: 'Update Ready',
-            message: 'A new version has been downloaded.',
-            detail: 'Restart the application to apply the updates?',
-            buttons: ['Restart Now', 'Later'],
-            defaultId: 0
-        });
-
-        if (response === 0) {
-            autoUpdater.quitAndInstall();
-        }
+    autoUpdater.on('update-downloaded', (info) => {
+        console.log('[Updater] Update downloaded, will install on quit:', info.version);
+        downloadedVersion = info.version;
+        notifyReady(info.version);
     });
 }
 

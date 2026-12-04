@@ -29,12 +29,14 @@
       "icon": "icon.ico"
     },
     "nsis": {
-      "oneClick": false,
-      "allowToChangeInstallationDirectory": true,
+      "oneClick": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
       "shortcutName": "Wekitsu Desktop",
-      "artifactName": "Wekitsu-Desktop-Setup-${version}.${ext}"
+      "artifactName": "Wekitsu-Desktop-Setup-${version}.${ext}",
+      "perMachine": false,
+      "runAfterFinish": true,
+      "deleteAppDataOnUninstall": false
     },
     "publish": [
       {
